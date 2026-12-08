@@ -361,8 +361,8 @@ const SPECS = {
            tokens: ['afbeelding', T('src', 'https://picsum.photos/seed/blokken/320/180', 'adres'), UP('src'), 'alt', T('alt', 'Een foto', 'omschrijving'), 'breed', N('width', '320'), 'px', 'positie', S('pos', [['left', 'links'], ['center', 'midden'], ['right', 'rechts']], 'center')] },
   video: { cat: 'media', kind: 's', tag: 'video', attr: { src: 'src', controls: () => true, width: 'width', style: blockAlign },
            tokens: ['video', T('src', '', 'video.mp4'), UP('src'), 'breed', N('width', '400'), 'px', 'positie', S('pos', [['left', 'links'], ['center', 'midden'], ['right', 'rechts']], 'left')] },
-  audio: { cat: 'media', kind: 's', tag: 'audio', attr: { src: 'src', controls: () => true },
-           tokens: ['audio', T('src', 'geluid.mp3', 'adres')] },
+  audio: { cat: 'media', kind: 's', tag: 'audio', attr: { src: 'src', controls: () => true, style: blockAlign },
+           tokens: ['audio', T('src', 'geluid.mp3', 'adres'), 'positie', S('pos', [['left', 'links'], ['center', 'midden'], ['right', 'rechts']], 'left')] },
   iframe:{ cat: 'media', kind: 's', tag: 'iframe', attr: { src: 'src', width: 'width', height: 'height' },
            tokens: ['ingesloten pagina', T('src', 'https://www.wikipedia.org', 'adres'), N('width', '400', 'br.'), '×', N('height', '300', 'hoog')] },
 
