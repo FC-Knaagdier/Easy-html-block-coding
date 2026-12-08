@@ -1,0 +1,1219 @@
+﻿<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blokken HTML-editor</title>
+<style>
+  :root {
+    --ws: #f3f5fa;
+    --bar: #855cd6;
+    --ink: #575e75;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--ink); background: #fff; overflow: hidden;
+  }
+  body.dragging { cursor: grabbing; }
+  body.dragging iframe { pointer-events: none; }
+
+  /* ---------- Bovenbalk ---------- */
+  #top {
+    height: 48px; flex: none; display: flex; align-items: center; gap: 6px;
+    padding: 0 12px; background: var(--bar); color: #fff;
+  }
+  #top h1 { font-size: 17px; margin: 0 14px 0 0; white-space: nowrap; }
+  #top button {
+    font: 600 13px "Segoe UI", system-ui, sans-serif; color: #fff;
+    background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3);
+    border-radius: 6px; padding: 6px 10px; cursor: pointer; white-space: nowrap;
+  }
+  #top button:hover:not(:disabled) { background: rgba(255,255,255,.3); }
+  #top button:disabled { opacity: .4; cursor: default; }
+  #top .sep { width: 1px; height: 24px; background: rgba(255,255,255,.35); margin: 0 4px; }
+  #top .grow { flex: 1; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- Categorieën + palet ---------- */
+  #cats { width: 76px; flex: none; background: #fff; border-right: 1px solid #d9dde6; overflow-y: auto; }
+  #cats button {
+    display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%;
+    padding: 9px 2px; border: 0; border-left: 3px solid transparent; background: none;
+    font: 600 11px "Segoe UI", system-ui, sans-serif; color: var(--ink); cursor: pointer;
+  }
+  #cats button:hover { background: #f1f4f8; }
+  #cats button.on { background: #e9eef6; border-left-color: var(--c); }
+  #cats .dot { width: 26px; height: 26px; border-radius: 50%; background: var(--c); border: 2px solid color-mix(in srgb, var(--c) 75%, #000); }
+
+  #palette {
+    width: 290px; flex: none; overflow: auto; background: #f9f9f9;
+    border-right: 1px solid #d9dde6; padding: 4px 14px 300px; position: relative;
+  }
+  #palette h3 { margin: 18px 0 6px; font-size: 13px; color: var(--ink); }
+  #palette .block { margin: 10px 0 14px; max-width: 100%; }
+  #palette .b-head { flex-wrap: wrap; }
+  #palette .f { pointer-events: none; }
+  #palette.trash::after, #cats.trash::after {
+    content: ""; position: absolute; inset: 0; background: rgba(255,80,80,.18); pointer-events: none;
+  }
+  #cats { position: relative; }
+
+  /* ---------- Werkruimte ---------- */
+  #wsScroll {
+    flex: 1; min-width: 200px; overflow: auto; position: relative; background-color: var(--ws);
+    background-image: radial-gradient(#c9cfdc 1px, transparent 1px); background-size: 22px 22px;
+  }
+  #ws { position: relative; min-width: 100%; min-height: 100%; width: max-content; height: max-content; padding: 0 400px 400px 0; }
+  .stack { position: absolute; width: max-content; }
+  .stack.floating { position: fixed; z-index: 1000; pointer-events: none; filter: drop-shadow(0 6px 8px rgba(0,0,0,.3)); opacity: .96; }
+  .stack.loose::before {
+    content: "los blok – hoort niet bij een pagina"; position: absolute; top: -16px; left: 0;
+    font-size: 11px; color: #9aa0b3; white-space: nowrap;
+  }
+  .stack.loose { opacity: .8; }
+  #indicator {
+    position: absolute; width: 110px; height: 5px; border-radius: 3px; background: #ffd500;
+    box-shadow: 0 0 0 2px rgba(0,0,0,.25), 0 0 8px #ffd500; pointer-events: none; display: none; z-index: 50;
+  }
+  #hint {
+    position: absolute; left: 50%; top: 40%; transform: translate(-50%,-50%); text-align: center;
+    color: #9aa0b3; font-size: 15px; pointer-events: none; line-height: 1.6;
+  }
+
+  /* ---------- Blokken ---------- */
+  .block {
+    position: relative; width: max-content; min-width: 70px; color: #fff;
+    font: 600 13px/1.2 "Segoe UI", system-ui, sans-serif; user-select: none; -webkit-user-select: none;
+    cursor: grab; --cd: color-mix(in srgb, var(--c) 78%, #000);
+  }
+  .b-head { display: flex; align-items: center; gap: 6px; padding: 5px 10px; min-height: 34px; white-space: nowrap;
+    background: var(--c); border: 1px solid var(--cd); }
+  .block.s { border-radius: 5px; }
+  .block.s > .b-head { border-radius: 5px; }
+  .block.c > .b-head { border-radius: 5px 5px 0 0; }
+  .block.hat > .b-head { border-radius: 20px 20px 0 0; padding-top: 12px; }
+  .block.hat.s > .b-head { border-radius: 20px 20px 5px 5px; }
+  .b-slot {
+    min-height: 26px; border-left: 16px solid var(--c); box-shadow: -1px 0 0 var(--cd);
+    padding-bottom: 0; position: relative;
+  }
+  .b-slot:empty::before { content: ""; display: block; height: 26px; }
+  .b-foot { height: 22px; background: var(--c); border: 1px solid var(--cd); border-top: 0; border-radius: 0 0 5px 5px; }
+
+  /* inkeping (boven) en uitsteeksel (onder) */
+  .block:not(.hat)::before {
+    content: ""; position: absolute; left: 14px; top: 0; width: 26px; height: 5px; z-index: 1;
+    background: rgba(0,0,0,.22); border-radius: 0 0 4px 4px; pointer-events: none;
+  }
+  .block.s:not(.hat)::before { top: -1px; }
+  .block:not(.hat)::after {
+    content: ""; position: absolute; left: 14px; width: 26px; height: 6px; z-index: 3;
+    background: var(--c); border: 1px solid var(--cd); border-top: 0; border-radius: 0 0 4px 4px; pointer-events: none;
+  }
+  .block.s:not(.hat)::after { bottom: -6px; }
+  .block.c:not(.hat)::after { bottom: -5px; }
+
+  .f {
+    font: 600 12px "Segoe UI", system-ui, sans-serif; color: #444; background: #fff;
+    border: 1px solid rgba(0,0,0,.25); border-radius: 11px; height: 22px; padding: 0 8px;
+    outline: none; cursor: text; min-width: 0;
+  }
+  .f:focus { box-shadow: 0 0 0 2px rgba(255,255,255,.75); }
+  input.f::placeholder { color: #aab; font-weight: 400; }
+  select.f { padding: 0 4px; cursor: pointer; }
+  input.f-color { width: 36px; padding: 0 2px; cursor: pointer; }
+  input.f-num { -moz-appearance: textfield; }
+  button.f-upload { cursor: pointer; background: #fff; color: #7a45d6; padding: 0 9px; white-space: nowrap; }
+  button.f-upload:hover { background: #f1eaff; }
+
+  /* ---------- Rechterpaneel ---------- */
+  #splitter { width: 6px; flex: none; cursor: col-resize; background: #d9dde6; }
+  #splitter:hover { background: #b9bfd0; }
+  #right { width: 42%; flex: none; display: flex; flex-direction: column; min-width: 240px; background: #fff; }
+  #tabs { display: flex; gap: 2px; padding: 6px 8px 0; background: #eef1f6; border-bottom: 1px solid #d9dde6; }
+  #tabs button {
+    font: 600 13px "Segoe UI", system-ui, sans-serif; color: var(--ink); background: transparent;
+    border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; padding: 7px 14px; cursor: pointer;
+  }
+  #tabs button.on { background: #fff; border-color: #d9dde6; position: relative; top: 1px; }
+  #tabs .grow { flex: 1; }
+  #tabs .tool { align-self: center; border: 1px solid #c9cfdc; border-radius: 6px; padding: 4px 9px; margin-bottom: 4px; background: #fff; }
+  #tabs .tool:hover { background: #f1f4f8; }
+  #frame { flex: 1; border: 0; width: 100%; background: #fff; }
+  #code {
+    flex: 1; margin: 0; padding: 14px 16px; overflow: auto; background: #1e1f2b; color: #d6deeb;
+    font: 13px/1.55 Consolas, "Cascadia Mono", monospace; tab-size: 2; white-space: pre;
+  }
+  [hidden] { display: none !important; }
+
+  /* ========== MEDIA QUERIES VOOR RESPONSIVE DESIGN ========== */
+
+  /* Tablet: 768px tot 1024px */
+  @media (max-width: 1024px) {
+    #palette { width: 200px; padding: 4px 10px 300px; }
+    #right { width: 35%; }
+    #top h1 { font-size: 15px; margin-right: 10px; }
+    #top button { font-size: 12px; padding: 5px 8px; }
+  }
+
+  /* Telefoon: tot 768px */
+  @media (max-width: 768px) {
+    main { flex-direction: column; }
+    #cats { width: 100%; height: 60px; flex-direction: row; border-right: 0; border-bottom: 1px solid #d9dde6; overflow-x: auto; overflow-y: hidden; }
+    #cats button { width: auto; padding: 8px 12px; border-left: 0; border-bottom: 3px solid transparent; }
+    #cats button.on { border-left: 0; border-bottom-color: var(--c); background: #e9eef6; }
+
+    #palette { width: 100%; height: 150px; border-right: 0; border-bottom: 1px solid #d9dde6; padding: 4px 14px 10px; overflow-x: auto; overflow-y: hidden; }
+    #palette h3 { margin: 8px 12px 0 0; display: inline-block; }
+    #palette .block { margin: 0 10px 0 0; display: inline-block; vertical-align: top; }
+
+    #wsScroll { flex: 1; }
+    #splitter { display: none; }
+    #right { width: 100%; flex: 0 0 auto; height: 300px; border-left: 0; border-top: 1px solid #d9dde6; }
+
+    #top h1 { font-size: 14px; margin-right: 8px; }
+    #top button { font-size: 11px; padding: 4px 6px; }
+    #top .sep { margin: 0 2px; }
+
+    #frame { min-height: 300px; }
+  }
+
+  /* Kleine telefoon: tot 480px */
+  @media (max-width: 480px) {
+    #top { height: auto; flex-wrap: wrap; padding: 8px 6px; gap: 4px; }
+    #top h1 { font-size: 13px; margin: 0 6px 0 0; order: 1; }
+    #top button { font-size: 10px; padding: 3px 5px; }
+    #top .sep { display: none; }
+
+    #cats { height: 50px; }
+    #cats button { font-size: 9px; padding: 6px 8px; }
+    #cats .dot { width: 20px; height: 20px; }
+
+    #palette { height: 120px; padding: 3px 8px; }
+    #palette h3 { font-size: 11px; margin: 4px 8px 0 0; }
+    #palette .block { margin: 0 6px 0 0; }
+
+    #right { height: 250px; }
+    #tabs { padding: 4px 6px 0; gap: 1px; }
+    #tabs button { font-size: 11px; padding: 5px 10px; }
+
+    .block { font: 500 12px/1.1 "Segoe UI", system-ui, sans-serif; }
+    .b-head { gap: 4px; padding: 4px 8px; min-height: 30px; }
+    .b-slot { min-height: 22px; }
+
+    input.f, select.f { font-size: 11px; height: 20px; padding: 0 6px; border-radius: 8px; }
+    button.f-upload { font-size: 10px; padding: 0 6px; }
+  }
+
+  /* ---------- Contextmenu + melding ---------- */
+  #menu {
+    position: fixed; z-index: 2000; background: #fff; border: 1px solid #c9cfdc; border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.2); padding: 4px; min-width: 170px;
+  }
+  #menu button {
+    display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 12px; border-radius: 5px;
+    font: 13px "Segoe UI", system-ui, sans-serif; color: var(--ink); cursor: pointer;
+  }
+  #menu button:hover { background: #eef1f6; }
+  #toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #333; color: #fff;
+    padding: 9px 18px; border-radius: 20px; font-size: 13px; z-index: 3000; opacity: 0; transition: opacity .25s; pointer-events: none;
+  }
+  #toast.show { opacity: .95; }
+</style>
+</head>
+<body>
+
+<div id="top">
+  <h1>🧱 Blokken HTML-editor</h1>
+  <button id="bNew" title="Begin met een lege werkruimte">Nieuw</button>
+  <button id="bSample" title="Laad een voorbeeldpagina">Voorbeeld</button>
+  <span class="sep"></span>
+  <button id="bUndo" title="Ongedaan maken (Ctrl+Z)">↶ Ongedaan</button>
+  <button id="bRedo" title="Opnieuw (Ctrl+Y)">↷ Opnieuw</button>
+  <button id="bArrange" title="Rangschik alle blokken netjes">Opruimen</button>
+  <span class="grow"></span>
+  <button id="bSave" title="Bewaar je blokken om later verder te gaan">Project opslaan als…</button>
+  <button id="bOpen">Project openen</button>
+  <span class="sep"></span>
+  <button id="bCopy">HTML kopiëren</button>
+  <button id="bDownload" title="Bewaar de website als .html-bestand">Pagina opslaan als…</button>
+  <input type="file" id="fileIn" accept=".json,application/json" hidden>
+</div>
+
+<main>
+  <nav id="cats"></nav>
+  <div id="palette"></div>
+  <div id="wsScroll">
+    <div id="ws"><div id="indicator"></div></div>
+    <div id="hint" hidden>Sleep een <b>pagina</b>-blok hierheen om te beginnen<br>en stapel er daarna andere blokken in.</div>
+  </div>
+  <div id="splitter"></div>
+  <section id="right">
+    <div id="tabs">
+      <button data-tab="preview" class="on">Voorbeeld</button>
+      <button data-tab="code">HTML-code</button>
+      <span class="grow"></span>
+      <button class="tool" id="bReload" title="Voorbeeld opnieuw laden">⟳ Herlaad</button>
+    </div>
+    <iframe id="frame" sandbox="allow-scripts allow-modals allow-forms allow-popups" title="Voorbeeld"></iframe>
+    <pre id="code" hidden></pre>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+
+/* =====================================================================
+   Veld-helpers voor de blokdefinities
+   ===================================================================== */
+const T = (n, d = '', ph = n) => ({ n, t: 'text',   d, ph });
+const N = (n, d = '', ph = n) => ({ n, t: 'num',    d, ph });
+const UP = n => ({ n, t: 'upload' });
+const K = (n, d = '#4c97ff')  => ({ n, t: 'color',  d });
+const S = (n, o, d) => {
+  o = o.map(x => Array.isArray(x) ? x : [x, x]);
+  return { n, t: 'select', o, d: d ?? o[0][0] };
+};
+
+const CATS = {
+  pagina:    { name: 'Pagina',      color: '#4c97ff' },
+  structuur: { name: 'Structuur',   color: '#ff8c1a' },
+  tekst:     { name: 'Tekst',       color: '#59c059' },
+  media:     { name: 'Media',       color: '#9966ff' },
+  lijsten:   { name: 'Lijsten',     color: '#ff6680' },
+  formulier: { name: 'Formulier',   color: '#cf63cf' },
+  stijl:     { name: 'Stijl',       color: '#3fa6c9' },
+  script:    { name: 'Gedrag',      color: '#d9a400' },
+};
+
+/* =====================================================================
+   Hulpfuncties voor het genereren van code
+   ===================================================================== */
+const esc  = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escA = s => esc(s).replace(/"/g, '&quot;');
+const J    = s => JSON.stringify(String(s ?? '')).replace(/</g, '\\u003c');
+const indent = s => String(s).split('\n').map(l => l ? '  ' + l : l).join('\n');
+const attrs = o => Object.entries(o)
+  .filter(([, v]) => v !== '' && v != null && v !== false)
+  .map(([k, v]) => v === true ? ` ${k}` : ` ${k}="${escA(v)}"`).join('');
+const num  = v => Number(v) || 0;
+const px   = v => num(v) + 'px';
+const tgt  = sel => String(sel).trim() === 'dit' ? '[el]' : `document.querySelectorAll(${J(sel)})`;
+const each = (sel, stmt) => `${tgt(sel)}.forEach(function (e) { ${stmt} });`;
+
+/* =====================================================================
+   Blokdefinities
+   kind: 's' = enkel blok, 'c' = blok met opening (bevat andere blokken)
+   hat:  begin van een script; kan niet in/onder andere blokken
+   ===================================================================== */
+const blockAlign = v => v.pos === 'center' ? 'display:block; margin:0 auto' : v.pos === 'right' ? 'display:block; margin-left:auto' : '';
+const posStyle = v => v.pos === 'left' || !v.pos ? '' : `display:block; text-align:${v.pos}`;
+const POS = [['left', 'links'], ['center', 'midden'], ['right', 'rechts']];
+
+const SPECS = {
+  /* ---- Pagina ---- */
+  page: { cat: 'pagina', kind: 'c', hat: true,
+    tokens: ['pagina met titel', T('title', 'Mijn pagina', 'titel'), 'taal', S('lang', ['nl', 'en', 'de', 'fr', 'es'])] },
+
+  /* ---- Structuur ---- */
+  div:     { cat: 'structuur', kind: 'c', tag: 'div',     tokens: ['div',     T('class', '', 'klasse'), T('id')], attr: { class: 'class', id: 'id' } },
+  section: { cat: 'structuur', kind: 'c', tag: 'section', tokens: ['section', T('class', '', 'klasse'), T('id')], attr: { class: 'class', id: 'id' } },
+  header:  { cat: 'structuur', kind: 'c', tag: 'header',  tokens: ['header',  T('class', '', 'klasse'), T('id')], attr: { class: 'class', id: 'id' } },
+  nav:     { cat: 'structuur', kind: 'c', tag: 'nav',     tokens: ['nav',     T('class', '', 'klasse'), T('id')], attr: { class: 'class', id: 'id' } },
+  main:    { cat: 'structuur', kind: 'c', tag: 'main',    tokens: ['main', T('class', '', 'klasse'), T('id')], attr: { class: 'class', id: 'id' } },
+  article: { cat: 'structuur', kind: 'c', tag: 'article', tokens: ['article', T('class', '', 'klasse'), T('id')], attr: { class: 'class', id: 'id' } },
+  footer:  { cat: 'structuur', kind: 'c', tag: 'footer',  tokens: ['footer',  T('class', '', 'klasse'), T('id')], attr: { class: 'class', id: 'id' } },
+  span:    { cat: 'structuur', kind: 'c', tag: 'span', inline: true, tokens: ['span', T('class', '', 'klasse'), T('id')], attr: { class: 'class', id: 'id' } },
+
+  /* ---- Tekst ---- */
+  h:     { cat: 'tekst', kind: 's', tag: v => 'h' + v.level, text: 'text', attr: { id: 'id', style: posStyle },
+           tokens: ['kop', S('level', ['1', '2', '3', '4', '5', '6']), T('text', 'Een titel', 'tekst'), 'positie', S('pos', POS), T('id')] },
+  p:     { cat: 'tekst', kind: 's', tag: 'p', text: 'text', attr: { id: 'id', style: posStyle },
+           tokens: ['alinea', T('text', 'Hier komt tekst.', 'tekst'), 'positie', S('pos', POS), T('id')] },
+  pc:    { cat: 'tekst', kind: 'c', tag: 'p', inline: true, attr: { class: 'class', id: 'id' },
+           tokens: ['alinea met', T('class', '', 'klasse'), T('id')] },
+  text:  { cat: 'tekst', kind: 's',
+           gen: b => b.vals.pos === 'left' ? esc(b.vals.text) : `<span style="display:block; text-align:${b.vals.pos}">${esc(b.vals.text)}</span>`,
+           tokens: ['tekst', T('text', 'Hallo ', 'tekst'), 'positie', S('pos', [['left', 'links'], ['center', 'midden'], ['right', 'rechts']], 'left')] },
+  b:     { cat: 'tekst', kind: 's', tag: 'strong', text: 'text', attr: { style: posStyle }, tokens: ['vet', T('text', 'belangrijk', 'tekst'), 'positie', S('pos', POS)] },
+  i:     { cat: 'tekst', kind: 's', tag: 'em',     text: 'text', attr: { style: posStyle }, tokens: ['schuin', T('text', 'nadruk', 'tekst'), 'positie', S('pos', POS)] },
+  code:  { cat: 'tekst', kind: 's', tag: 'code',   text: 'text', attr: { style: posStyle }, tokens: ['code', T('text', 'x = 1', 'tekst'), 'positie', S('pos', POS)] },
+  a:     { cat: 'tekst', kind: 's', tag: 'a', text: 'text', attr: { href: 'url', style: posStyle },
+           tokens: ['link', T('text', 'klik hier', 'tekst'), 'naar', T('url', 'https://www.wikipedia.org'), 'positie', S('pos', POS)] },
+  ac:    { cat: 'tekst', kind: 'c', tag: 'a', inline: true, attr: { href: 'url', style: posStyle },
+           tokens: ['link naar', T('url', 'https://www.wikipedia.org'), 'positie', S('pos', POS)] },
+  quote: { cat: 'tekst', kind: 's', tag: 'blockquote', text: 'text', attr: { style: posStyle }, tokens: ['citaat', T('text', 'Een wijze uitspraak.', 'tekst'), 'positie', S('pos', POS)] },
+  br:    { cat: 'tekst', kind: 's', tag: 'br', void: true, tokens: ['nieuwe regel'] },
+  hr:    { cat: 'tekst', kind: 's', tag: 'hr', void: true, tokens: ['scheidingslijn'] },
+  comment: { cat: 'tekst', kind: 's', gen: b => `<!-- ${String(b.vals.text).replace(/--/g, '- -')} -->`,
+           tokens: ['opmerking', T('text', 'notitie', 'tekst')] },
+
+  /* ---- Media ---- */
+  img:   { cat: 'media', kind: 's', tag: 'img', void: true, attr: { src: 'src', alt: 'alt', width: 'width', style: blockAlign },
+           tokens: ['afbeelding', T('src', 'https://picsum.photos/seed/blokken/320/180', 'adres'), UP('src'), 'alt', T('alt', 'Een foto', 'omschrijving'), 'breed', N('width', '320'), 'px', 'positie', S('pos', [['left', 'links'], ['center', 'midden'], ['right', 'rechts']], 'center')] },
+  video: { cat: 'media', kind: 's', tag: 'video', attr: { src: 'src', controls: () => true, width: 'width', style: blockAlign },
+           tokens: ['video', T('src', '', 'video.mp4'), UP('src'), 'breed', N('width', '400'), 'px', 'positie', S('pos', [['left', 'links'], ['center', 'midden'], ['right', 'rechts']], 'left')] },
+  audio: { cat: 'media', kind: 's', tag: 'audio', attr: { src: 'src', controls: () => true },
+           tokens: ['audio', T('src', 'geluid.mp3', 'adres')] },
+  iframe:{ cat: 'media', kind: 's', tag: 'iframe', attr: { src: 'src', width: 'width', height: 'height' },
+           tokens: ['ingesloten pagina', T('src', 'https://www.wikipedia.org', 'adres'), N('width', '400', 'br.'), '×', N('height', '300', 'hoog')] },
+
+  /* ---- Lijsten & tabellen ---- */
+  list:  { cat: 'lijsten', kind: 'c', tag: v => v.type, tokens: ['lijst', S('type', [['ul', 'met bolletjes'], ['ol', 'genummerd']])] },
+  li:    { cat: 'lijsten', kind: 's', tag: 'li', text: 'text', tokens: ['item', T('text', 'Iets op de lijst', 'tekst')] },
+  lic:   { cat: 'lijsten', kind: 'c', tag: 'li', inline: true, tokens: ['item met'] },
+  table: { cat: 'lijsten', kind: 'c', tag: 'table', attr: { border: () => '1' }, tokens: ['tabel'] },
+  tr:    { cat: 'lijsten', kind: 'c', tag: 'tr', tokens: ['rij'] },
+  th:    { cat: 'lijsten', kind: 's', tag: 'th', text: 'text', tokens: ['kopcel', T('text', 'Kop', 'tekst')] },
+  td:    { cat: 'lijsten', kind: 's', tag: 'td', text: 'text', tokens: ['cel', T('text', 'Inhoud', 'tekst')] },
+
+  /* ---- Formulier ---- */
+  form:  { cat: 'formulier', kind: 'c', tag: 'form', tokens: ['formulier', T('id')], attr: { id: 'id' } },
+  label: { cat: 'formulier', kind: 's', tag: 'label', text: 'text', attr: { for: 'for' },
+           tokens: ['label', T('text', 'Naam', 'tekst'), 'voor', T('for', '', 'id')] },
+  input: { cat: 'formulier', kind: 's', tag: 'input', void: true, attr: { type: 'type', name: 'name', id: 'id', placeholder: 'ph' },
+           tokens: ['invoerveld', S('type', ['text', 'email', 'password', 'number', 'date', 'checkbox', 'color', 'range']), 'naam', T('name', '', 'naam'), T('id'), T('ph', '', 'plaatshouder')] },
+  textarea: { cat: 'formulier', kind: 's', tag: 'textarea', attr: { name: 'name', placeholder: 'ph' },
+           tokens: ['tekstvak', T('name', '', 'naam'), T('ph', '', 'plaatshouder')] },
+  button:{ cat: 'formulier', kind: 's', tag: 'button', text: 'text', attr: { id: 'id' },
+           tokens: ['knop', T('text', 'Klik mij!', 'tekst'), T('id')] },
+  select:{ cat: 'formulier', kind: 'c', tag: 'select', attr: { name: 'name' }, tokens: ['keuzelijst', T('name', '', 'naam')] },
+  option:{ cat: 'formulier', kind: 's', tag: 'option', text: 'text', attr: { value: 'text' }, tokens: ['optie', T('text', 'Keuze', 'tekst')] },
+
+  /* ---- Stijl (CSS) ---- */
+  rule:  { cat: 'stijl', kind: 'c', hat: true, tokens: ['stijl voor', T('sel', 'body', 'selector')],
+           css: (v, kids) => {
+             if (!String(v.sel).trim()) return '';
+             const d = kids.map(k => SPECS[k.type].decl && SPECS[k.type].decl(k.vals)).filter(Boolean);
+             return `${v.sel.trim()} {\n${d.map(x => `  ${x};`).join('\n')}\n}`;
+           } },
+  color: { cat: 'stijl', kind: 's', tokens: ['tekstkleur', K('c', '#333333')], decl: v => `color: ${v.c}` },
+  bg:    { cat: 'stijl', kind: 's', tokens: ['achtergrond', K('c', '#f0f4ff')], decl: v => `background-color: ${v.c}` },
+  bgfoto:{ cat: 'stijl', kind: 's', tokens: ['achtergrondfoto', T('src', '', 'adres'), UP('src'), 'grootte', S('size', [['cover', 'vullen'], ['contain', 'passend'], ['100% 100%', '100% × 100%'], ['auto', 'origineel']], 'cover'),
+           'herhaling', S('rep', [['no-repeat', 'geen'], ['repeat', 'alles'], ['repeat-x', 'horizontaal'], ['repeat-y', 'verticaal']], 'no-repeat'),
+           'positie', S('pos', [['center', 'midden'], ['top', 'boven'], ['bottom', 'onder'], ['left', 'links'], ['right', 'rechts']], 'center')],
+           decl: v => {
+             const u = embedMode && Object.hasOwn(assets, v.src) ? assets[v.src] : v.src;
+             return u ? `background-image: url("${u}"); background-size: ${v.size}; background-repeat: ${v.rep}; background-position: ${v.pos}; background-attachment: fixed` : '';
+           } },
+  fsize: { cat: 'stijl', kind: 's', tokens: ['tekstgrootte', N('n', '18'), 'px'], decl: v => `font-size: ${px(v.n)}` },
+  font:  { cat: 'stijl', kind: 's', tokens: ['lettertype', S('f', [
+            ['Arial, sans-serif', 'Arial'], ['Georgia, serif', 'Georgia'], ['"Courier New", monospace', 'Courier New'],
+            ['Verdana, sans-serif', 'Verdana'], ['"Trebuchet MS", sans-serif', 'Trebuchet'], ['"Comic Sans MS", cursive', 'Comic Sans'],
+            ['system-ui, sans-serif', 'Systeem']])], decl: v => `font-family: ${v.f}` },
+  weight:{ cat: 'stijl', kind: 's', tokens: ['tekstdikte', S('w', [['normal', 'normaal'], ['bold', 'vet']])], decl: v => `font-weight: ${v.w}` },
+  align: { cat: 'stijl', kind: 's', tokens: ['uitlijning', S('a', [['left', 'links'], ['center', 'midden'], ['right', 'rechts']], 'center')], decl: v => `text-align: ${v.a}` },
+  margin:{ cat: 'stijl', kind: 's', tokens: ['marge buiten', N('n', '20'), 'px'], decl: v => `margin: ${px(v.n)}` },
+  padding:{cat: 'stijl', kind: 's', tokens: ['marge binnen', N('n', '20'), 'px'], decl: v => `padding: ${px(v.n)}` },
+  border:{ cat: 'stijl', kind: 's', tokens: ['rand', N('n', '2'), 'px', S('s', [['solid', 'lijn'], ['dashed', 'streepjes'], ['dotted', 'puntjes']]), K('c', '#4c97ff')],
+           decl: v => `border: ${px(v.n)} ${v.s} ${v.c}` },
+  radius:{ cat: 'stijl', kind: 's', tokens: ['afronding', N('n', '12'), 'px'], decl: v => `border-radius: ${px(v.n)}` },
+  width: { cat: 'stijl', kind: 's', tokens: ['breedte', N('n', '400'), S('u', ['px', '%'])], decl: v => `width: ${num(v.n)}${v.u}` },
+  display:{cat: 'stijl', kind: 's', tokens: ['weergave', S('d', [['block', 'blok'], ['inline-block', 'inline-blok'], ['flex', 'flex'], ['grid', 'raster'], ['none', 'verborgen']])], decl: v => `display: ${v.d}` },
+  prop:  { cat: 'stijl', kind: 's', tokens: [T('p', 'cursor', 'eigenschap'), ':', T('v', 'pointer', 'waarde')],
+           decl: v => String(v.p).trim() ? `${v.p.trim()}: ${v.v}` : '' },
+  gap:   { cat: 'stijl', kind: 's', tokens: ['afstand tussen items', N('n', '16'), 'px'], decl: v => `gap: ${px(v.n)}` },
+  shadow:{ cat: 'stijl', kind: 's', tokens: ['schaduw', S('s', [['0 2px 4px', 'klein'], ['0 4px 8px', 'normaal'], ['0 8px 16px', 'groot'], ['0 12px 24px', 'zeer groot']], '0 4px 8px'), K('c', 'rgba(0,0,0,0.1)')],
+           decl: v => `box-shadow: ${v.s} ${v.c}` },
+  opacity:{ cat: 'stijl', kind: 's', tokens: ['doorzichtigheid', N('n', '100'), '%'], decl: v => `opacity: ${num(v.n) / 100}` },
+  transform:{ cat: 'stijl', kind: 's', tokens: ['transformatie', S('t', [['scale(0.9)', 'verkleinen'], ['rotate(5deg)', 'draaien'], ['translateY(-2px)', 'omhoog'], ['skewX(2deg)', 'schuinzetten']], 'scale(1)')],
+           decl: v => `transform: ${v.t}` },
+  transition:{ cat: 'stijl', kind: 's', tokens: ['animatie', S('p', ['all', 'color', 'background', 'transform', 'opacity'], 'all'), 'in', N('d', '300'), 'ms'],
+           decl: v => `transition: ${v.p} ${num(v.d)}ms ease` },
+  hover:{ cat: 'stijl', kind: 'c', hat: true, tokens: ['wanneer je erover hovert', T('sel', 'button', 'selector')],
+         css: (v, kids) => {
+           if (!String(v.sel).trim()) return '';
+           const d = kids.map(k => SPECS[k.type].decl && SPECS[k.type].decl(k.vals)).filter(Boolean);
+           return `${v.sel.trim()}:hover {\n${d.map(x => `  ${x};`).join('\n')}\n}`;
+         } },
+
+  /* ---- Responsive stijlblokken ---- */
+  media:{ cat: 'stijl', kind: 'c', hat: true, tokens: ['stijl voor', S('scr', [['(max-width: 480px)', 'kleine telefoon'], ['(max-width: 768px)', 'telefoon'], ['(min-width: 769px) and (max-width: 1024px)', 'tablet'], ['(min-width: 1025px)', 'laptop/desktop']], '(max-width: 768px)')],
+         css: (v, kids) => {
+           if (!v.scr) return '';
+           const d = kids.map(k => SPECS[k.type].decl && SPECS[k.type].decl(k.vals)).filter(Boolean);
+           return d.length ? `@media ${v.scr} {\n  ${v.sel ? v.sel.trim() + ' {' : ''}\n${d.map(x => `    ${x};`).join('\n')}\n  ${v.sel ? '}' : ''}\n}` : '';
+         },
+         tokens: ['stijl voor', S('scr', [['(max-width: 480px)', 'kleine telefoon'], ['(max-width: 768px)', 'telefoon'], ['(min-width: 769px) and (max-width: 1024px)', 'tablet'], ['(min-width: 1025px)', 'laptop/desktop']], '(max-width: 768px)'), 'voor', T('sel', 'body', 'selector')] },
+  mfsize:{ cat: 'stijl', kind: 's', tokens: ['grootte op', S('scr', [['telefoon', 'telefoon'], ['tablet', 'tablet'], ['laptop', 'laptop']], 'telefoon'), N('n', '16'), 'px'], decl: v => `font-size: ${px(v.n)}` },
+  mpad:{ cat: 'stijl', kind: 's', tokens: ['opvulling op', S('scr', [['telefoon', 'telefoon'], ['tablet', 'tablet'], ['laptop', 'laptop']], 'telefoon'), N('n', '12'), 'px'], decl: v => `padding: ${px(v.n)}` },
+  mmargin:{ cat: 'stijl', kind: 's', tokens: ['marge op', S('scr', [['telefoon', 'telefoon'], ['tablet', 'tablet'], ['laptop', 'laptop']], 'telefoon'), N('n', '16'), 'px'], decl: v => `margin: ${px(v.n)}` },
+  mwidth:{ cat: 'stijl', kind: 's', tokens: ['breedte op', S('scr', [['telefoon', 'telefoon'], ['tablet', 'tablet'], ['laptop', 'laptop']], 'telefoon'), N('n', '100'), S('u', ['px', '%'])], decl: v => `width: ${num(v.n)}${v.u}` },
+  mcol:{ cat: 'stijl', kind: 's', tokens: ['kolommen op', S('scr', [['telefoon', 'telefoon'], ['tablet', 'tablet'], ['laptop', 'laptop']], 'laptop'), N('n', '3'), 'stuks'], decl: v => `grid-template-columns: repeat(${num(v.n)}, 1fr)` },
+  mhide:{ cat: 'stijl', kind: 's', tokens: ['verbergen op', S('scr', [['telefoon', 'telefoon'], ['tablet', 'tablet'], ['laptop', 'laptop']], 'telefoon')], decl: v => `display: none` },
+
+  /* ---- Gedrag (JavaScript) ---- */
+  onEvent: { cat: 'script', kind: 'c', hat: true,
+    tokens: ['wanneer', T('sel', 'button', 'selector'), S('ev', [['click', 'geklikt wordt'], ['dblclick', 'dubbelgeklikt wordt'], ['mouseover', 'muis erover gaat'], ['mouseout', 'muis weggaat']])],
+    js: (v, body) => `document.querySelectorAll(${J(v.sel)}).forEach(function (el) {\n  el.addEventListener('${v.ev}', function () {\n${indent(indent(body))}\n  });\n});` },
+  onLoad: { cat: 'script', kind: 'c', hat: true, tokens: ['wanneer de pagina geladen is'],
+    js: (v, body) => `window.addEventListener('load', function () {\n  var el = document.body;\n${indent(body)}\n});` },
+  alert:  { cat: 'script', kind: 's', tokens: ['toon melding', T('t', 'Hallo!', 'tekst')], js: v => `alert(${J(v.t)});` },
+  settext:{ cat: 'script', kind: 's', tokens: ['zet tekst van', T('sel', 'h1', 'selector'), 'op', T('t', 'Nieuwe tekst', 'tekst')],
+            js: v => each(v.sel, `e.textContent = ${J(v.t)};`) },
+  setcolor:{cat: 'script', kind: 's', tokens: ['zet tekstkleur van', T('sel', 'h1', 'selector'), 'op', K('c', '#ff6680')],
+            js: v => each(v.sel, `e.style.color = ${J(v.c)};`) },
+  setbg:  { cat: 'script', kind: 's', tokens: ['zet achtergrond van', T('sel', 'body', 'selector'), 'op', K('c', '#ffe08a')],
+            js: v => each(v.sel, `e.style.backgroundColor = ${J(v.c)};`) },
+  hide:   { cat: 'script', kind: 's', tokens: ['verberg', T('sel', 'img', 'selector')], js: v => each(v.sel, `e.style.display = 'none';`) },
+  show:   { cat: 'script', kind: 's', tokens: ['toon', T('sel', 'img', 'selector')],    js: v => each(v.sel, `e.style.display = '';`) },
+  toggle: { cat: 'script', kind: 's', tokens: ['wissel zichtbaarheid van', T('sel', 'img', 'selector')],
+            js: v => each(v.sel, `e.style.display = e.style.display === 'none' ? '' : 'none';`) },
+  toggleclass:{cat:'script',kind:'s', tokens: ['wissel klasse', T('c', 'actief', 'klasse'), 'van', T('sel', 'body', 'selector')],
+            js: v => each(v.sel, `e.classList.toggle(${J(v.c)});`) },
+  count:  { cat: 'script', kind: 's', tokens: ['tel', N('n', '1'), 'op bij tekst van', T('sel', '#teller', 'selector')],
+            js: v => each(v.sel, `e.textContent = (Number(e.textContent) || 0) + ${num(v.n)};`) },
+  setattr:{ cat: 'script', kind: 's', tokens: ['zet attribuut', T('a', 'src', 'naam'), 'van', T('sel', 'img', 'selector'), 'op', T('t', '', 'waarde')],
+            js: v => each(v.sel, `e.setAttribute(${J(v.a)}, ${J(v.t)});`) },
+  append: { cat: 'script', kind: 's', tokens: ['voeg alinea', T('t', 'Nieuwe alinea', 'tekst'), 'toe aan', T('sel', 'body', 'selector')],
+            js: v => each(v.sel, `var p = document.createElement('p'); p.textContent = ${J(v.t)}; e.appendChild(p);`) },
+  wait:   { cat: 'script', kind: 'c', tokens: ['wacht', N('s', '1'), 'seconde, dan'],
+            js: (v, body) => `setTimeout(function () {\n${indent(body)}\n}, ${num(v.s) * 1000});` },
+  repeat: { cat: 'script', kind: 'c', tokens: ['herhaal', N('n', '3'), 'keer'],
+            js: (v, body) => `for (var i = 0; i < ${num(v.n)}; i++) {\n${indent(body)}\n}` },
+};
+
+const fieldsOf = s => s.tokens.filter(t => typeof t === 'object' && t.t !== 'upload');
+const hasUpload = b => SPECS[b.type].tokens.some(t => typeof t === 'object' && t.t === 'upload');
+
+/* Geüploade foto's: naam -> data-URL. Blokken verwijzen er met de naam naar. */
+let assets = {};
+let embedMode = false;
+
+/* =====================================================================
+   Model: stacks = [{ x, y, blocks: [ {id, type, vals, kids?} ] }]
+   ===================================================================== */
+let stacks = [];
+let uid = 1;
+const newId = () => 'b' + (uid++);
+
+function mk(type, vals = {}, kids) {
+  const s = SPECS[type];
+  const b = { id: newId(), type, vals: {}, kids: s.kind === 'c' ? [] : undefined };
+  for (const f of fieldsOf(s)) b.vals[f.n] = f.d;
+  Object.assign(b.vals, vals);
+  if (kids) b.kids = kids;
+  return b;
+}
+
+function cloneBlock(b) {
+  const c = { id: newId(), type: b.type, vals: { ...b.vals } };
+  if (b.kids) c.kids = b.kids.map(cloneBlock);
+  return c;
+}
+
+/** Controleert geladen data en vult ontbrekende velden aan. */
+function sanitize(b) {
+  if (!b || !SPECS[b.type]) return null;
+  const c = mk(b.type);
+  for (const f of fieldsOf(SPECS[b.type])) if (b.vals && typeof b.vals[f.n] === 'string') c.vals[f.n] = b.vals[f.n];
+  if (c.kids && Array.isArray(b.kids)) c.kids = b.kids.map(sanitize).filter(k => k && !SPECS[k.type].hat);
+  return c;
+}
+function sanitizeStacks(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map(st => {
+    const blocks = (Array.isArray(st.blocks) ? st.blocks : []).map(sanitize).filter(Boolean);
+    return blocks.length ? { x: Number(st.x) || 20, y: Number(st.y) || 20, blocks } : null;
+  }).filter(Boolean);
+}
+
+function search(arr, id, stack) {
+  for (let i = 0; i < arr.length; i++) {
+    const b = arr[i];
+    if (b.id === id) return { arr, idx: i, block: b, stack };
+    if (b.kids) { const r = search(b.kids, id, stack); if (r) return r; }
+  }
+  return null;
+}
+function locate(id) {
+  for (const st of stacks) { const r = search(st.blocks, id, st); if (r) return r; }
+  return null;
+}
+
+/* =====================================================================
+   Code genereren
+   ===================================================================== */
+function genBlock(b) {
+  const s = SPECS[b.type];
+  if (s.gen) return s.gen(b);
+  if (!s.tag) return '';
+  const tag = typeof s.tag === 'function' ? s.tag(b.vals) : s.tag;
+  const a = {};
+  for (const [k, f] of Object.entries(s.attr || {})) a[k] = typeof f === 'function' ? f(b.vals) : b.vals[f];
+  if (embedMode && hasUpload(b) && Object.hasOwn(assets, a.src)) a.src = assets[a.src];
+  const open = `<${tag}${attrs(a)}>`;
+  if (s.void) return open;
+  if (s.kind === 'c') {
+    const parts = b.kids.map(genBlock).filter(Boolean);
+    if (!parts.length) return `${open}</${tag}>`;
+    return s.inline ? `${open}${parts.join('')}</${tag}>` : `${open}\n${indent(parts.join('\n'))}\n</${tag}>`;
+  }
+  return `${open}${esc(b.vals[s.text])}</${tag}>`;
+}
+
+function genJs(blocks) {
+  return blocks.map(b => {
+    const s = SPECS[b.type];
+    return s.js ? s.js(b.vals, b.kids ? genJs(b.kids) : '') : '';
+  }).filter(Boolean).join('\n');
+}
+
+function generate() {
+  const pageStack = stacks.find(st => st.blocks[0].type === 'page');
+  if (!pageStack) return null;
+  const page = pageStack.blocks[0];
+  const hats = stacks.filter(st => SPECS[st.blocks[0].type].hat)
+    .sort((a, b) => a.y - b.y || a.x - b.x).map(st => st.blocks[0]);
+
+  const css = hats.filter(b => SPECS[b.type].css).map(b => SPECS[b.type].css(b.vals, b.kids)).filter(Boolean).join('\n\n');
+  const js  = hats.filter(b => SPECS[b.type].js).map(b => SPECS[b.type].js(b.vals, genJs(b.kids))).filter(Boolean).join('\n\n');
+
+  const head = [
+    '<meta charset="UTF-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+    `<title>${esc(page.vals.title)}</title>`,
+    css && `<style>\n${indent(css)}\n</style>`,
+  ].filter(Boolean).join('\n');
+  const body = [
+    page.kids.map(genBlock).filter(Boolean).join('\n'),
+    js && `<script>\n${indent(js)}\n<\/script>`,
+  ].filter(Boolean).join('\n\n');
+
+  return [
+    '<!DOCTYPE html>',
+    `<html lang="${escA(page.vals.lang)}">`,
+    '<head>', indent(head), '</head>',
+    '<body>', body && indent(body), '</body>',
+    '</html>',
+  ].filter(x => x !== '').join('\n') + '\n';
+}
+
+/* =====================================================================
+   Blokken tekenen
+   ===================================================================== */
+const wsScroll = $('#wsScroll');
+const wsEl = $('#ws');
+const indicator = $('#indicator');
+const paletteEl = $('#palette');
+const catsEl = $('#cats');
+
+function fit(el) {
+  const n = el.value ? el.value.length : el.placeholder.length;
+  el.style.width = (Math.max(n, 2) + 2.2) + 'ch';
+}
+
+/** Leest een afbeelding en verkleint die zo nodig, zodat het project klein blijft. */
+function readImage(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onerror = reject;
+    fr.onload = () => {
+      if (/gif|svg/.test(file.type)) return resolve(fr.result);
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        if (k === 1 && file.size < 400e3) return resolve(fr.result);
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k);
+        c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve(file.type === 'image/png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onerror = reject;
+    fr.onload = () => resolve(fr.result);
+    fr.readAsDataURL(file);
+  });
+}
+
+/** Test of de browser de video kan afspelen. Geeft een melding met de reden, of '' als het goed is. */
+function videoProblem(file) {
+  return new Promise(resolve => {
+    const v = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    const done = msg => { URL.revokeObjectURL(url); v.removeAttribute('src'); resolve(msg); };
+    v.onloadeddata = () => done('');
+    v.onerror = () => {
+      const code = v.error?.code;
+      console.warn('Video niet afspeelbaar:', v.error);
+      done(code === 4 ? 'Dit videoformaat wordt niet ondersteund door deze browser. Gebruik een MP4 met H.264-video en AAC-geluid.'
+        : code === 3 ? 'De video is beschadigd of gebruikt een codec die deze browser niet kan decoderen. Converteer hem naar MP4 met H.264-video.'
+        : 'De video kon niet worden ingelezen. Probeer een andere versie van het bestand.');
+    };
+    v.src = url;
+  });
+}
+
+function pickPhoto(b, field) {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = b.type === 'video' ? 'video/*' : 'image/*';
+  inp.onchange = async () => {
+    const file = inp.files[0];
+    if (!file) return;
+    if (b.type === 'video' && file.size > 10e6) return toast('Deze video is te groot (max. 10 MB). Maak hem kleiner en probeer opnieuw');
+    try {
+      const problem = b.type === 'video' ? await videoProblem(file) : '';
+      if (problem) return toast(problem);
+      const data = b.type === 'video' ? await readFile(file) : await readImage(file);
+      let name = file.name.replace(/[^\w.\-]+/g, '_') || 'foto.jpg';
+      for (let i = 2; assets[name] && assets[name] !== data; i++) name = name.replace(/(-\d+)?(\.[^.]*)?$/, `-${i}$2`);
+      assets[name] = data;
+      b.vals[field] = name;
+      const alt = SPECS[b.type].tokens.find(t => t.n === 'alt');
+      if (alt && b.vals.alt === alt.d) b.vals.alt = name.replace(/\.[^.]*$/, '').replace(/[_-]+/g, ' ');
+      renderWs();
+      commit();
+      toast(b.type === 'video' ? 'Video toegevoegd' : 'Foto toegevoegd');
+    } catch (e) {
+      console.error('Uploaden mislukt:', e);
+      toast(b.type === 'video' ? 'Deze video kon niet worden gelezen' : 'Deze afbeelding kon niet worden gelezen');
+    }
+  };
+  inp.click();
+}
+
+function fieldEl(f, b) {
+  let el;
+  if (f.t === 'upload') {
+    el = document.createElement('button');
+    el.type = 'button';
+    el.textContent = '📷 Upload';
+    el.title = 'Kies een foto van je computer';
+    el.addEventListener('click', () => pickPhoto(b, f.n));
+  } else if (f.t === 'select') {
+    el = document.createElement('select');
+    for (const [v, l] of f.o) el.add(new Option(l, v));
+    el.value = b.vals[f.n];
+    el.addEventListener('change', () => { b.vals[f.n] = el.value; commit(); });
+  } else if (f.t === 'color') {
+    el = document.createElement('input');
+    el.type = 'color';
+    el.value = b.vals[f.n];
+    el.addEventListener('input', () => { b.vals[f.n] = el.value; scheduleUpdate(); });
+    el.addEventListener('change', commit);
+  } else {
+    el = document.createElement('input');
+    el.type = 'text';
+    el.placeholder = f.ph;
+    el.value = b.vals[f.n];
+    el.spellcheck = false;
+    if (f.t === 'num') el.inputMode = 'decimal';
+    fit(el);
+    el.addEventListener('input', () => {
+      if (f.t === 'num') el.value = el.value.replace(/[^0-9.\-]/g, '');
+      b.vals[f.n] = el.value; fit(el); scheduleUpdate();
+    });
+    el.addEventListener('change', commit);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); });
+  }
+  el.className = 'f f-' + f.t;
+  return el;
+}
+
+function renderBlock(b) {
+  const s = SPECS[b.type];
+  const el = document.createElement('div');
+  el.className = `block ${s.kind}${s.hat ? ' hat' : ''}`;
+  el.dataset.id = b.id;
+  el.dataset.type = b.type;
+  el.style.setProperty('--c', CATS[s.cat].color);
+
+  const head = document.createElement('div');
+  head.className = 'b-head';
+  for (const t of s.tokens) {
+    if (typeof t === 'string') {
+      const sp = document.createElement('span');
+      sp.textContent = t;
+      head.append(sp);
+    } else head.append(fieldEl(t, b));
+  }
+  el.append(head);
+
+  if (s.kind === 'c') {
+    const slot = document.createElement('div');
+    slot.className = 'b-slot';
+    for (const k of b.kids) slot.append(renderBlock(k));
+    const foot = document.createElement('div');
+    foot.className = 'b-foot';
+    el.append(slot, foot);
+  }
+  return el;
+}
+
+function renderWs() {
+  const els = stacks.map(st => {
+    const d = document.createElement('div');
+    d.className = 'stack' + (SPECS[st.blocks[0].type].hat ? '' : ' loose');
+    d.style.left = st.x + 'px';
+    d.style.top = st.y + 'px';
+    for (const b of st.blocks) d.append(renderBlock(b));
+    return d;
+  });
+  wsEl.replaceChildren(indicator, ...els);
+  $('#hint').hidden = stacks.length > 0;
+}
+
+function renderPalette() {
+  const frag = [];
+  for (const [key, cat] of Object.entries(CATS)) {
+    const h = document.createElement('h3');
+    h.textContent = cat.name;
+    h.id = 'cat-' + key;
+    frag.push(h);
+    for (const [type, s] of Object.entries(SPECS)) if (s.cat === key) frag.push(renderBlock(mk(type)));
+
+    const btn = document.createElement('button');
+    btn.dataset.cat = key;
+    btn.style.setProperty('--c', cat.color);
+    btn.innerHTML = '<span class="dot"></span>' + cat.name;
+    btn.addEventListener('click', () => paletteEl.scrollTo({ top: h.offsetTop - 8, behavior: 'smooth' }));
+    catsEl.append(btn);
+  }
+  paletteEl.replaceChildren(...frag);
+}
+paletteEl.addEventListener('scroll', () => {
+  let cur = Object.keys(CATS)[0];
+  for (const key of Object.keys(CATS)) if ($('#cat-' + key).offsetTop - 30 <= paletteEl.scrollTop) cur = key;
+  for (const b of catsEl.children) b.classList.toggle('on', b.dataset.cat === cur);
+});
+
+/* =====================================================================
+   Slepen
+   ===================================================================== */
+const ARM = 16;           // breedte van de C-blokarm
+const SNAP = 42;          // magneetafstand in pixels
+let pending = null;       // muis ingedrukt, nog niet gesleept
+let drag = null;          // actieve sleepbewerking
+
+function onDown(e, fromPalette) {
+  if (e.button !== 0 || e.target.closest('input, select, textarea, button')) return;
+  const be = e.target.closest('.block');
+  if (!be) return;
+  e.preventDefault();
+  if (document.activeElement) document.activeElement.blur();
+  pending = { x: e.clientX, y: e.clientY, be, fromPalette };
+}
+wsEl.addEventListener('pointerdown', e => onDown(e, false));
+paletteEl.addEventListener('pointerdown', e => onDown(e, true));
+
+function beginDrag() {
+  const { be, fromPalette, x, y } = pending;
+  const rect = be.getBoundingClientRect();
+  let blocks;
+  if (fromPalette) {
+    blocks = [mk(be.dataset.type)];
+  } else {
+    const loc = locate(be.dataset.id);
+    if (!loc) { pending = null; return; }
+    blocks = loc.arr.splice(loc.idx);                  // dit blok en alles eronder
+    if (!loc.stack.blocks.length) stacks.splice(stacks.indexOf(loc.stack), 1);
+    renderWs();
+  }
+  const fl = document.createElement('div');
+  fl.className = 'stack floating';
+  for (const b of blocks) fl.append(renderBlock(b));
+  document.body.append(fl);
+  drag = { blocks, fl, offX: x - rect.left, offY: y - rect.top };
+  document.body.classList.add('dragging');
+  pending = null;
+}
+
+const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+
+function findCandidate() {
+  if (SPECS[drag.blocks[0].type].hat) return null;
+  const r = drag.fl.getBoundingClientRect();
+  let best = null, bd = SNAP;
+  const consider = (d, c) => { if (d < bd) { bd = d; best = c; } };
+
+  for (const be of wsEl.querySelectorAll('.block')) {
+    const loc = locate(be.dataset.id);
+    if (!loc) continue;
+    const s = SPECS[loc.block.type];
+    const br = be.getBoundingClientRect();
+    if (!s.hat) consider(dist(r.left, r.top, br.left, br.bottom), { arr: loc.arr, index: loc.idx + 1, x: br.left, y: br.bottom });
+    if (s.kind === 'c') {
+      const sr = be.querySelector(':scope > .b-slot').getBoundingClientRect();
+      consider(dist(r.left, r.top, sr.left + ARM, sr.top), { arr: loc.block.kids, index: 0, x: sr.left + ARM, y: sr.top });
+    }
+  }
+  // boven op een los blok plakken
+  for (const el of wsEl.querySelectorAll(':scope > .stack')) {
+    const first = el.firstElementChild;
+    const loc = locate(first.dataset.id);
+    if (!loc || SPECS[loc.block.type].hat) continue;
+    const br = first.getBoundingClientRect();
+    consider(dist(r.left, r.bottom, br.left, br.top), { prepend: loc.stack, x: br.left, y: br.top });
+  }
+  return best;
+}
+
+function overPalette(e) {
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  return !!(el && el.closest('#palette, #cats'));
+}
+
+function moveDrag(e) {
+  drag.fl.style.left = (e.clientX - drag.offX) + 'px';
+  drag.fl.style.top = (e.clientY - drag.offY) + 'px';
+  const trash = overPalette(e);
+  paletteEl.classList.toggle('trash', trash);
+  catsEl.classList.toggle('trash', trash);
+  const c = trash ? null : findCandidate();
+  if (c) {
+    const wr = wsEl.getBoundingClientRect();
+    indicator.style.display = 'block';
+    indicator.style.left = (c.x - wr.left) + 'px';
+    indicator.style.top = (c.y - wr.top - 2) + 'px';
+  } else indicator.style.display = 'none';
+}
+
+function endDrag(e) {
+  const { blocks, fl } = drag;
+  if (!overPalette(e)) {
+    const c = findCandidate();
+    const r = fl.getBoundingClientRect();
+    const wr = wsEl.getBoundingClientRect();
+    if (c && c.prepend) {
+      c.prepend.blocks.unshift(...blocks);
+      c.prepend.x = Math.max(0, c.x - wr.left);
+      c.prepend.y = Math.max(0, c.y - wr.top - r.height);
+    } else if (c) {
+      c.arr.splice(c.index, 0, ...blocks);
+    } else {
+      const sr = wsScroll.getBoundingClientRect();
+      const x = Math.min(Math.max(r.left, sr.left + 8), sr.right - 140);
+      const y = Math.min(Math.max(r.top, sr.top + 20), sr.bottom - 50);
+      stacks.push({ x: x - wr.left, y: y - wr.top, blocks });
+    }
+  }
+  fl.remove();
+  indicator.style.display = 'none';
+  paletteEl.classList.remove('trash');
+  catsEl.classList.remove('trash');
+  document.body.classList.remove('dragging');
+  drag = null;
+  renderWs();
+  commit();
+}
+
+document.addEventListener('pointermove', e => {
+  if (pending && dist(e.clientX, e.clientY, pending.x, pending.y) > 4) beginDrag();
+  if (drag) moveDrag(e);
+});
+document.addEventListener('pointerup', e => {
+  pending = null;
+  if (drag) endDrag(e);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeMenu(); if (drag) { drag.fl.remove(); drag = null; document.body.classList.remove('dragging'); indicator.style.display = 'none'; load(hist[hi]); } }
+});
+
+/* =====================================================================
+   Contextmenu
+   ===================================================================== */
+let menu = null;
+function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+function showMenu(x, y, items) {
+  closeMenu();
+  menu = document.createElement('div');
+  menu.id = 'menu';
+  for (const [label, fn] of items) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', () => { closeMenu(); fn(); });
+    menu.append(b);
+  }
+  menu.style.left = Math.min(x, innerWidth - 190) + 'px';
+  menu.style.top = Math.min(y, innerHeight - items.length * 34 - 12) + 'px';
+  document.body.append(menu);
+}
+document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target)) closeMenu(); });
+wsScroll.addEventListener('scroll', closeMenu);
+
+wsEl.addEventListener('contextmenu', e => {
+  const be = e.target.closest('.block');
+  if (!be) return;
+  e.preventDefault();
+  const loc = locate(be.dataset.id);
+  if (!loc) return;
+  showMenu(e.clientX, e.clientY, [
+    ['Dupliceer', () => {
+      const c = cloneBlock(loc.block);
+      if (SPECS[c.type].hat) stacks.push({ x: loc.stack.x + 30, y: loc.stack.y + 30, blocks: [c] });
+      else loc.arr.splice(loc.idx + 1, 0, c);
+      renderWs(); commit();
+    }],
+    ['Verwijder blok', () => {
+      loc.arr.splice(loc.idx, 1);
+      if (!loc.stack.blocks.length) stacks.splice(stacks.indexOf(loc.stack), 1);
+      renderWs(); commit();
+    }],
+  ]);
+});
+
+/* =====================================================================
+   Geschiedenis, opslaan en voorbeeld bijwerken
+   ===================================================================== */
+const KEY = 'blokken-html-editor-v1';
+let hist = [], hi = -1;
+let updTimer = 0;
+
+function scheduleUpdate() { clearTimeout(updTimer); updTimer = setTimeout(update, 250); }
+
+let lastHtml = null;
+const EMPTY_DOC = '<body style="font-family:Segoe UI,sans-serif;color:#9aa0b3;display:grid;place-items:center;height:100vh;margin:0;text-align:center"><p>Sleep een <b>pagina</b>-blok naar de werkruimte<br>om hier je website te zien.</p></body>';
+
+const ASSET_KEY = KEY + '-fotos';
+let assetWarned = false;
+
+/** Alleen foto's die nog in een blok gebruikt worden. */
+function usedAssets() {
+  const out = {};
+  const walk = arr => arr.forEach(b => {
+    if (hasUpload(b) && Object.hasOwn(assets, b.vals.src)) out[b.vals.src] = assets[b.vals.src];
+    if (b.kids) walk(b.kids);
+  });
+  stacks.forEach(st => walk(st.blocks));
+  return out;
+}
+
+function update() {
+  clearTimeout(updTimer);
+  embedMode = true;
+  try { lastHtml = generate(); } finally { embedMode = false; }
+  // in de codeweergave worden lange foto-data ingekort
+  $('#code').textContent = lastHtml
+    ? lastHtml.split(/(["')\s])/).map(p => p.startsWith('data:') && p.length > 60 ? p.slice(0, 40) + '…(foto-data ingekort)' : p).join('')
+    : '<!-- Sleep het blok "pagina" naar de werkruimte om te beginnen -->';
+  $('#frame').srcdoc = lastHtml ?? EMPTY_DOC;
+  try { localStorage.setItem(KEY, JSON.stringify(stacks)); } catch { /* opslag niet beschikbaar */ }
+  try { localStorage.setItem(ASSET_KEY, JSON.stringify(usedAssets())); }
+  catch { if (!assetWarned) { assetWarned = true; toast('Foto\'s en video\'s zijn te groot om automatisch te bewaren – sla het project op als bestand'); } }
+}
+
+function updateButtons() {
+  $('#bUndo').disabled = hi <= 0;
+  $('#bRedo').disabled = hi >= hist.length - 1;
+}
+
+function commit() {
+  const s = JSON.stringify(stacks);
+  if (s !== hist[hi]) {
+    hist.length = hi + 1;
+    hist.push(s);
+    if (hist.length > 100) hist.shift();
+    hi = hist.length - 1;
+  }
+  update();
+  updateButtons();
+}
+
+function load(json) {
+  stacks = JSON.parse(json);
+  renderWs();
+  update();
+  updateButtons();
+}
+function undo() { if (hi > 0) { hi--; load(hist[hi]); } }
+function redo() { if (hi < hist.length - 1) { hi++; load(hist[hi]); } }
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input, select, textarea')) return;
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+});
+
+function resetTo(newStacks, newAssets = {}) {
+  stacks = newStacks;
+  assets = newAssets;
+  hist = []; hi = -1;
+  renderWs();
+  arrange(false);
+  commit();
+}
+
+/* =====================================================================
+   Opruimen
+   ===================================================================== */
+function arrange(doCommit = true) {
+  const rank = st => { const t = st.blocks[0].type; return t === 'page' ? 0 : SPECS[t].hat ? (SPECS[t].css ? 1 : 2) : 3; };
+  stacks.sort((a, b) => rank(a) - rank(b) || a.y - b.y || a.x - b.x);
+  renderWs();
+  const els = wsEl.querySelectorAll(':scope > .stack');
+  const maxH = Math.max(wsScroll.clientHeight - 40, 300);
+  let x = 36, y = 36, colW = 0;
+  stacks.forEach((st, i) => {
+    const r = els[i].getBoundingClientRect();
+    if (y > 36 && y + r.height > maxH) { x += colW + 50; y = 36; colW = 0; }
+    st.x = x; st.y = y;
+    els[i].style.left = x + 'px'; els[i].style.top = y + 'px';
+    y += r.height + 40;
+    colW = Math.max(colW, r.width);
+  });
+  if (doCommit) commit();
+}
+
+/* =====================================================================
+   Voorbeeldpagina
+   ===================================================================== */
+function sampleStacks() {
+  const page = mk('page', { title: 'Mijn eerste pagina' }, [
+    mk('div', { class: 'kaart' }, [
+      mk('h', { level: '1', text: 'Hallo wereld!' }),
+      mk('p', { text: 'Deze pagina is gemaakt met blokken. Klik op de knop hieronder!' }),
+      mk('img'),
+      mk('pc', {}, [mk('text', { text: 'Aantal klikken: ' }), mk('span', { id: 'teller' }, [mk('text', { text: '0' })])]),
+      mk('button', { text: 'Klik mij!', id: 'knop' }),
+    ]),
+    mk('footer', {}, [mk('p', { text: 'Gemaakt met de blokken-editor' })]),
+  ]);
+  return [
+    { x: 0, y: 0, blocks: [page] },
+    { x: 0, y: 0, blocks: [mk('rule', { sel: 'body' }, [mk('font'), mk('bg'), mk('align')])] },
+    { x: 0, y: 0, blocks: [mk('rule', { sel: '.kaart' }, [
+      mk('bg', { c: '#ffffff' }), mk('padding'), mk('radius'), mk('border'), mk('width', { n: '380' }), mk('prop', { p: 'margin', v: '40px auto' })])] },
+    { x: 0, y: 0, blocks: [mk('rule', { sel: 'button' }, [
+      mk('bg', { c: '#4c97ff' }), mk('color', { c: '#ffffff' }), mk('fsize'), mk('padding', { n: '10' }), mk('radius', { n: '8' }), mk('prop', { p: 'border', v: 'none' }), mk('prop')])] },
+    { x: 0, y: 0, blocks: [mk('onEvent', { sel: '#knop' }, [
+      mk('count', { sel: '#teller' }), mk('setcolor', { sel: 'h1' })])] },
+  ];
+}
+
+/* =====================================================================
+   Knoppen en panelen
+   ===================================================================== */
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/** Bewaart tekst als bestand: met "Opslaan als"-venster waar dat kan, anders via een naamvraag. */
+async function saveAs(name, text, mime, ext, desc) {
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: desc, accept: { [mime]: [ext] } }] });
+      const w = await h.createWritable();
+      await w.write(text);
+      await w.close();
+      return toast(`Opgeslagen als ${h.name}`);
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      /* anders: terugvallen op de gewone download */
+    }
+  }
+  const n = prompt('Bestandsnaam:', name);
+  if (!n) return;
+  download(n.toLowerCase().endsWith(ext) ? n : n + ext, text, mime);
+}
+
+const pageSlug = () => {
+  const st = stacks.find(s => s.blocks[0].type === 'page');
+  const slug = String(st ? st.blocks[0].vals.title : '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return slug || 'pagina';
+};
+
+$('#bNew').onclick = () => { if (!stacks.length || confirm('Alles wissen en opnieuw beginnen?')) resetTo([]); };
+$('#bSample').onclick = () => { if (!stacks.length || confirm('De huidige werkruimte vervangen door het voorbeeld?')) resetTo(sampleStacks()); };
+$('#bUndo').onclick = undo;
+$('#bRedo').onclick = redo;
+$('#bArrange').onclick = () => arrange();
+$('#bReload').onclick = update;
+$('#bSave').onclick = () => saveAs(pageSlug() + '.blokken.json', JSON.stringify({ versie: 1, stacks, assets: usedAssets() }), 'application/json', '.json', 'Blokken-project');
+$('#bOpen').onclick = () => $('#fileIn').click();
+$('#fileIn').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const list = sanitizeStacks(data.stacks);
+    if (!list.length) throw new Error('leeg');
+    const imgs = {};
+    for (const [k, v] of Object.entries(data.assets || {})) if (typeof v === 'string' && /^data:(image|video)\//.test(v)) imgs[k] = v;
+    resetTo(list, imgs);
+    toast('Project geopend');
+  } catch { toast('Dit bestand kon niet worden geopend'); }
+};
+$('#bCopy').onclick = async () => {
+  if (!lastHtml) return toast('Er is nog geen pagina om te kopiëren');
+  try { await navigator.clipboard.writeText(lastHtml); toast('HTML gekopieerd!'); }
+  catch { toast('Kopiëren is niet gelukt'); }
+};
+$('#bDownload').onclick = () => {
+  if (!lastHtml) return toast('Er is nog geen pagina om op te slaan');
+  saveAs(pageSlug() + '.html', lastHtml, 'text/html', '.html', 'Webpagina');
+};
+
+for (const btn of document.querySelectorAll('#tabs [data-tab]')) {
+  btn.onclick = () => {
+    for (const b of document.querySelectorAll('#tabs [data-tab]')) b.classList.toggle('on', b === btn);
+    $('#frame').hidden = btn.dataset.tab !== 'preview';
+    $('#code').hidden = btn.dataset.tab !== 'code';
+  };
+}
+
+// verschuifbare scheiding
+$('#splitter').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  document.body.classList.add('dragging');
+  const move = ev => { $('#right').style.width = Math.min(Math.max(innerWidth - ev.clientX, 240), innerWidth - 560) + 'px'; };
+  const up = () => { document.body.classList.remove('dragging'); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); };
+  document.addEventListener('pointermove', move);
+  document.addEventListener('pointerup', up);
+});
+
+/* =====================================================================
+   Start
+   ===================================================================== */
+renderPalette();
+catsEl.firstElementChild.classList.add('on');
+let saved = null;
+try { saved = sanitizeStacks(JSON.parse(localStorage.getItem(KEY))); } catch { /* geen bewaarde data */ }
+try {
+  for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(ASSET_KEY)) || {})) if (typeof v === 'string' && /^data:(image|video)\//.test(v)) assets[k] = v;
+} catch { /* geen bewaarde foto's */ }
+if (saved && saved.length) {
+  stacks = saved;
+  renderWs();
+  hist = [JSON.stringify(stacks)]; hi = 0;
+  update();
+  updateButtons();
+} else {
+  resetTo(sampleStacks());
+}
+</script>
+</body>
+</html>
